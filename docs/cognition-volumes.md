@@ -248,11 +248,41 @@ and Meta always guard a Volume update. A relation-crossing single-Volume update
 also guards the related object Volume. Relations that name a missing, unmanaged,
 later-batch, or ambiguous target simply contribute no edge: they are accepted
 and persisted exactly as written, produce no Finding, and never trigger a replan.
-The machine never compares one Entry's relations against another Entry — that
-graph is what the model builds by reading the Whole-Index. All Code and Database
+All Code and Database
 candidates are applied in memory before Code, Database, and the combined
 Baseline/Binding are each written at most once. The model-authored R is never
 dropped or rewritten to fit transport.
+
+### Reviewing a change across objects
+
+Suppose `order_service.go` and `payment_service.go` each name
+`code:user_service.go` in R. When only `user_service.go` changes its ID
+contract, both consumers appear ahead of its own dependencies in
+`aoci_maintain`'s `sets.review`. Each has a matching `sets.review_reasons`
+item with `reason=direct_inbound`, `distance=1` and `via=code:user_service.go`.
+Check both consumers against the new contract. Only the issued candidate
+belongs in this submission. A Review reference by itself says nothing about
+whether the consumer needs an edit.
+
+Direct inbound and bidirectional neighbours come first, followed by outbound
+neighbours, transitive neighbours by shortest distance and finally the
+candidates. Ties use canonical object order. When there are more objects than
+fit, `sets.review_total` and `sets.review_remaining` give the full and unseen
+counts. Before applying the batch, pass `sets.review_next` as the complete
+arguments to `aoci_get_entries`. Read `items` and repeat with `next` until it
+is absent. If the formal snapshot changes, get a fresh batch and start again.
+
+To investigate a missing connection, run `aoci --json cognition system relations`
+and inspect `relation_health`, or call `aoci_get_entries` with
+`{"relation_health":true}` and follow `next`. The MCP page's `total` counts
+diagnostics. Its `summary.total` counts all R tokens. An `observe` target
+has a recorded Observe role. An `unindexed` path is recorded without an
+Entry. A `possible_move` suggests a unique indexed basename to investigate.
+Check the proposed file and history before changing R. Ambiguous bare names,
+external URIs and other unresolved tokens are listed separately. These reads
+derive no new edges and never open paths or URLs named by R.
+
+### Reviewing aligned Entries
 
 Machine maintenance watches source bytes, so an Entry whose file did not change
 can still go semantically stale when the system around it moves — a removed
@@ -272,6 +302,23 @@ the model looks at where the object's behaviour is decided and either authors
 the constraint or returns the Entry unchanged, and an all-unchanged batch is a
 valid result. `aoci verify` and `aoci check` report S coverage per C band and
 suggest this pass when more than a quarter of the C7+ Entries carry `S:-`.
+
+To resume an open pass, call `aoci_maintain` with
+`{"intent":"cognition_optimization"}`. The same live batch survives a restart.
+For a lost reply, retry the original submission unchanged. A matching retry
+of the last completed batch makes zero formal writes. A fresh pass after
+completion gets a separate batch ID even if earlier edits restored exactly
+the same bytes. Keep the new ID with its candidates. Ordinary Code and
+parallel batch IDs retain their existing calculation.
+
+An open batch issued by an older binary can still be resumed. If v0.2.6
+already stopped on `cognition_optimization_transaction_postimage_invalid`
+after an A → B → A → B cycle, first check for pending Recovery and verify
+the current source and index. With no pending write and ordinary governance
+aligned, request the affected `object_refs` explicitly in a new optimization
+request. Review the returned candidates and use the new ID. Keep the old
+transaction history intact.
+
 If an optimization batch commits its writes and archives its `entries-*.json`
 receipt, but post-commit inspection finds ordinary governance drift outside the
 batch (for example an outside file edited mid-batch, with no snapshot-lock

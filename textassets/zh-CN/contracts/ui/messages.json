@@ -351,6 +351,7 @@
   "cognition.system.flag.snapshot_file": "历史cognition-evolution-snapshot/v1 JSON观察文件路径",
   "cognition.system.impact.summary": "数据库影响%s：affected_code_objects=%d complete=%t；derived=true。",
   "cognition.system.lineage.summary": "认知Lineage：objects=%d current=%d projection=%s；derived=true。",
+  "cognition.system.relations.health": "R 关系已解析 %d/%d，另有 %d 条诊断信息。疑似移动的路径需要复核。",
   "cognition.system.relations.summary": "系统关系投影：relations=%d findings=%d identity=%s；derived=true。",
   "cognition.system.snapshot.summary": "认知演进快照：objects=%d projection=%s；derived=true且非权威。",
   "cognition.transaction.pending_gate": "Cognition事务%s正在等待恢复。当前只允许匹配的status、resume、rollback控制面和只读Agent Guide。",

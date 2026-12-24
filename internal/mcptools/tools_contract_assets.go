@@ -21,7 +21,7 @@ var mcpInputSchemaFields = map[string][]string{
 		"refresh_reasons", "refresh_event_id", "stable_checkpoint", "host_delivery_confirmation", "model_cognition_attestation",
 		"cursor", "probe", "probe_answers", "delta_since",
 	},
-	"aoci_get_entries": {"paths", "dir", "volume_id", "object_refs"},
+	"aoci_get_entries": {"paths", "dir", "volume_id", "object_refs", "relation_health", "relation_cursor"},
 	"aoci_search":      {"keyword", "tag_filter", "scope"},
 	"aoci_update_entry": {
 		"new_entry", "batch_id", "code_batch_id", "entries", "removals", "observe_review", "root_overview",
@@ -201,6 +201,7 @@ func localizedMCPSchema(toolName string, descriptions map[string]string) (map[st
 		})
 		return object(map[string]any{
 			"paths": paths, "dir": stringProperty("dir"),
+			"relation_health": booleanProperty("relation_health"), "relation_cursor": stringProperty("relation_cursor"),
 			"volume_id": map[string]any{"type": "string", "enum": []string{"code", "database"}, "description": descriptions["volume_id"]}, "object_refs": objectRefs,
 		}), nil
 

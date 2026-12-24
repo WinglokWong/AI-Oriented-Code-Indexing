@@ -13,7 +13,7 @@
 //   - a missing baseline is distinguished by the UNBASELINED wording and never misreported as STALE;
 //   - dir mode is capped at 50 entries and search results at 30;
 //   - every path argument first passes NormalizeRelPath;
-//   - all four tools land in the Ledger.
+//   - ordinary reads land in the Ledger. Derived relation pages write nothing.
 //
 // Overview transport never selects, summarizes, compresses, or rewrites FRAS.
 // Chunking is only a transport frame over the same ordered Whole-Index bytes.
@@ -67,10 +67,12 @@ type overviewIn struct {
 }
 
 type getEntriesIn struct {
-	Paths      []string `json:"paths,omitempty"`
-	Dir        string   `json:"dir,omitempty"`
-	VolumeID   string   `json:"volume_id,omitempty"`
-	ObjectRefs []string `json:"object_refs,omitempty"`
+	RelationHealth bool     `json:"relation_health,omitempty"`
+	RelationCursor string   `json:"relation_cursor,omitempty"`
+	Paths          []string `json:"paths,omitempty"`
+	Dir            string   `json:"dir,omitempty"`
+	VolumeID       string   `json:"volume_id,omitempty"`
+	ObjectRefs     []string `json:"object_refs,omitempty"`
 }
 
 type searchIn struct {
@@ -451,7 +453,12 @@ func handleGetEntriesFor(
 ) *mcp.CallToolResult {
 	start := time.Now()
 
-	if len(input.Paths) == 0 &&
+	relationRead := input.RelationHealth || input.RelationCursor != ""
+	if relationRead && (len(input.Paths) != 0 || input.Dir != "" || input.VolumeID != "" || len(input.ObjectRefs) != 0 ||
+		(input.RelationHealth && input.RelationCursor != "")) {
+		return failResult(&Fail{Code: errBadArgs, Msg: "relation_query_mixed"})
+	}
+	if !relationRead && len(input.Paths) == 0 &&
 		strings.TrimSpace(input.Dir) == "" &&
 		len(input.ObjectRefs) == 0 {
 		return errResult(
@@ -467,6 +474,9 @@ func handleGetEntriesFor(
 	}
 	if deliveryFail := pendingCognitionDeliveryFail(root, loaded.set); deliveryFail != nil {
 		return failResult(deliveryFail)
+	}
+	if relationRead {
+		return handleRelationPage(root, loaded, input)
 	}
 	if loaded.set.LayoutMode == cognition.LayoutVolumesV1 {
 		return handleVolumeGetEntries(root, mcpServiceVersion, input, loaded, refreshSession, owner, start)

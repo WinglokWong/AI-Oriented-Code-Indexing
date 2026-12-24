@@ -828,10 +828,9 @@ func handleMCPUpdateBatchReviewed(
 		}
 	}
 	if fail == nil {
-		// Keep the existing Entries recovery active until the optimization
-		// checkpoint has advanced. If that final draft CAS fails after the formal
-		// postimage is durable, retrying the same machine batch can then use the
-		// existing recovery proof instead of inventing a second transaction.
+		// Keep Entries recovery active through formal publication. Archive
+		// before Observe review and checkpoint CAS. A lost response can
+		// then use that exact pass's archive without another formal write.
 		if optimizationContext != nil {
 			if optimizationContext.AlreadyAdvanced {
 				// The exact normalized submission was already applied and its draft

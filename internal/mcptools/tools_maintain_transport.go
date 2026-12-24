@@ -68,7 +68,12 @@ func boundMaintainTransport(result *volumeMaintainResult, limit int) {
 	}
 	if len(result.Sets.Review) > limit {
 		result.Sets.ReviewTotal = len(result.Sets.Review)
+		result.Sets.ReviewRemaining = len(result.Sets.Review) - limit
+		result.Sets.ReviewNext = reviewContinuation(result, limit)
 		result.Sets.Review = result.Sets.Review[:limit]
+		if len(result.Sets.ReviewReasons) > limit {
+			result.Sets.ReviewReasons = result.Sets.ReviewReasons[:limit]
+		}
 	}
 	if result.Governance != nil {
 		result.Governance = volumegovernance.BoundForMaintainTransport(result.Governance.Facts, limit)

@@ -1,6 +1,7 @@
 package mcptools
 
 import (
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -8,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -127,7 +129,13 @@ func handleCognitionOptimizationMaintain(
 		selection, err = selectOptimizationTargets(root, loaded, input.ObjectRefs)
 		if err == nil && selection.TotalTargets > 0 {
 			refs := optimizationSelectionRefs(selection)
-			checkpoint.OptimizationID, err = cognitionOptimizationID(loaded, facts, refs)
+			if open && slices.Equal(refs, stored.Checkpoint.RemainingObjectRefs) {
+				// Explicitly re-requesting the same open work preserves the
+				// existing issuance if its preimage and batch also match.
+				checkpoint.OptimizationID = stored.Checkpoint.OptimizationID
+			} else {
+				checkpoint.OptimizationID, err = cognitionOptimizationID(loaded, facts, refs)
+			}
 			checkpoint.RemainingObjectRefs = refs
 			checkpoint.ExplicitObjectRefs = len(input.ObjectRefs) != 0
 		}
@@ -146,7 +154,7 @@ func handleCognitionOptimizationMaintain(
 	for {
 		batch := selection.Batch
 		if !delivered {
-			plan, publish, err = prepareOptimizationCodePlan(loaded, facts, batch, limit)
+			plan, publish, err = prepareOptimizationCodePlan(loaded, facts, checkpoint.OptimizationID, batch, limit)
 			if err != nil {
 				return failResult(&Fail{Code: errCandidateInvalid, Msg: "cognition_optimization_plan_invalid: " + err.Error()})
 			}
@@ -251,8 +259,7 @@ func optimizationMaintainResult(root, serviceVersion string, input maintainIn, l
 		fillVolumeCandidateScale(root, thresholds, &item)
 		result.Candidates = append(result.Candidates, item)
 	}
-	result.Sets.Write = candidateRefs(result.Candidates)
-	result.Sets.Review = reviewClosure(loaded.set, result.Candidates)
+	result.Sets.setCandidates(loaded.set, result.Candidates)
 	result.Batch = volumeAuthoringBatch{
 		LogicalPlan: orderedPlan.PlanID, BatchIdentity: orderedPlan.BatchID,
 		TotalTargets: checkpoint.ReviewedCount + len(checkpoint.RemainingObjectRefs),
@@ -332,7 +339,8 @@ func loadOptimizationCurrentBatch(root string, loaded *cognitionRepoCtx, facts *
 	if err != nil {
 		return codebatch.Plan{}, cognitionoptimization.Selection{}, err
 	}
-	if receipt.CompositeIdentity != facts.CompositeIdentity || receipt.ScopePolicyIdentity != facts.ManagedScope.PolicyIdentity ||
+	if (receipt.OptimizationID != "" && receipt.OptimizationID != checkpoint.OptimizationID) ||
+		receipt.CompositeIdentity != facts.CompositeIdentity || receipt.ScopePolicyIdentity != facts.ManagedScope.PolicyIdentity ||
 		receipt.CodeVolumePath != facts.Code.Path || receipt.CodeVolumeSHA256 != facts.Code.SHA256 {
 		return codebatch.Plan{}, cognitionoptimization.Selection{}, fmt.Errorf("optimization candidate receipt is stale")
 	}
@@ -409,7 +417,7 @@ func optimizationAlignedEntries(root string, thresholds *index.EScaleThresholds,
 
 // prepareOptimizationCodePlan sizes the selector's order before sorting
 // the issued prefix for its receipt identity. Publication follows wire sizing.
-func prepareOptimizationCodePlan(loaded *cognitionRepoCtx, facts *volumegovernance.Facts, candidates []cognitionoptimization.Candidate, limit int) (codebatch.Plan, func(string) error, error) {
+func prepareOptimizationCodePlan(loaded *cognitionRepoCtx, facts *volumegovernance.Facts, pass string, candidates []cognitionoptimization.Candidate, limit int) (codebatch.Plan, func(string) error, error) {
 	values := make([]codebatch.Candidate, 0, len(candidates))
 	for _, candidate := range candidates {
 		values = append(values, codebatch.Candidate{Target: codebatch.Target{Change: cognition.ImpactChangeUpdate,
@@ -419,7 +427,7 @@ func prepareOptimizationCodePlan(loaded *cognitionRepoCtx, facts *volumegovernan
 	budget := optimizationCandidateBudget(loaded.cfg, loaded.set, values)
 	issued := cutMaintainCodeBatch(values, limit, budget)
 	ordered, _ := codebatch.Select(issued, 0)
-	return codebatch.PrepareBatch(parallelIdentitiesOf(facts, loaded.set), "", ordered, ordered, codeBatchLimit(loaded.cfg), budget.Total)
+	return codebatch.PrepareOptimizationBatch(parallelIdentitiesOf(facts, loaded.set), pass, ordered, codeBatchLimit(loaded.cfg), budget.Total)
 }
 
 // optimizationReasonSAbsentHighImportance names the selection reason for a
@@ -550,7 +558,10 @@ func cognitionOptimizationID(loaded *cognitionRepoCtx, facts *volumegovernance.F
 		return "", err
 	}
 	hash := sha256.New()
-	for _, value := range append([]string{cognitionOptimizationVersion, facts.CompositeIdentity,
+	// A completed A→B→A cycle restores every deterministic input. Bind the
+	// review occurrence once, then reuse the checkpoint across deliveries,
+	// process restarts and recovery. No clock or formal identity is changed.
+	for _, value := range append([]string{cognitionOptimizationVersion, rand.Text(), facts.CompositeIdentity,
 		facts.ManagedScope.PolicyIdentity, facts.Code.SHA256, budgetID}, refs...) {
 		var length [8]byte
 		binary.BigEndian.PutUint64(length[:], uint64(len(value)))
@@ -592,6 +603,9 @@ func cognitionOptimizationSubmissionIdentity(
 	receipt codebatch.Receipt,
 	input []updateEntryItemIn,
 ) (string, int, int, error) {
+	if receipt.OptimizationID != "" && receipt.OptimizationID != optimizationID {
+		return "", 0, 0, fmt.Errorf("cognition_optimization_pass_stale")
+	}
 	if len(input) == 0 {
 		return "", 0, 0, fmt.Errorf("cognition_optimization_batch_incomplete")
 	}
@@ -753,6 +767,22 @@ func optimizationReceiptCurrent(root string, receipt codebatch.Receipt) bool {
 	}
 	return codebatch.ReceiptCurrent(root, receipt, facts.CompositeIdentity,
 		facts.ManagedScope.PolicyIdentity, facts.Code.Path, facts.Code.SHA256)
+}
+
+// A superseded optimization batch must not fall through as an ordinary
+// submission, even if an intervening edit restored its exact preimage.
+// An active transaction uses its own durable recovery proof instead.
+func checkOptimizationPass(root string, receipt codebatch.Receipt) *Fail {
+	if receipt.OptimizationID == "" {
+		return nil
+	}
+	stored, err := cognitionoptimization.Load(root)
+	if err != nil || stored.Checkpoint.OptimizationID != receipt.OptimizationID ||
+		stored.Checkpoint.CurrentBatchID != receipt.BatchID || stored.Checkpoint.Completed {
+		return &Fail{Code: errWriteConflict, Msg: "cognition_optimization_pass_stale",
+			Hint: writeMessage("entry.batch.hint.replan"), ConflictKind: writeConflictPlanStale}
+	}
+	return nil
 }
 
 func advanceCognitionOptimizationUpdate(root string, current *cognitionOptimizationUpdateContext) (*cognitionOptimizationStatus, error) {

@@ -1,0 +1,19 @@
+package machinecontract
+
+// These are read-only projections. None is a finding or a write instruction.
+const (
+	RelationHealthV1     = "relation-health/v1"
+	RelationObserve      = ScopeRoleObserve
+	RelationUnindexed    = "unindexed"
+	RelationAmbiguous    = "ambiguous"
+	RelationUnresolved   = "unresolved"
+	RelationExternal     = "external"
+	RelationPossibleMove = "possible_move"
+
+	ReviewPageV1     = "review-page/v1"
+	ReviewInbound    = "direct_inbound"
+	ReviewOutbound   = "direct_outbound"
+	ReviewBoth       = "direct_both"
+	ReviewTransitive = "transitive"
+	ReviewCandidate  = "candidate"
+)

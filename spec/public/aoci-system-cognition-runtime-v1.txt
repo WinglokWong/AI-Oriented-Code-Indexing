@@ -37,3 +37,28 @@ simply contributes no edge and no Finding, because relations are model-authored
 semantics. The findings field remains in the public shape for compatibility and
 stays empty for relation content. The public JSON structs and command
 tests are the field-level executable contract.
+
+Relation health
+---------------
+
+The relations view adds relation_health (relation-health/v1). The total counts
+individual R tokens, including repeats, after trimming and skipping empty
+fragments and "-". The resolved field counts tokens matched by the existing
+resolver. The counts map groups the rest by status, omitting zeros. Diagnostics
+are ordered by source identity (from) and token. Each has exactly one status.
+
+  observe        The exact code path has an Observe Baseline record.
+  unindexed      Another Baseline role records the path without an Entry.
+  possible_move  An unrecorded normalized code path has a unique matching
+                 basename among formal objects and that match is Code.
+                 candidate names the object to check.
+  ambiguous      A bare name has multiple matches after local Database
+                 namespace resolution failed. matches reports their count.
+  external       An unmatched non-Code URI has a scheme separator other
+                 than the database:// prefix.
+  unresolved     All other unmatched tokens, including missing tables.
+
+The Baseline is recorded evidence and can be absent. A status says nothing
+about live filesystem existence or Git history. No token triggers a file
+read, a network request, a rewrite, or an inferred edge. The v1 projection
+identity excludes relation_health, preserving existing snapshot comparisons.

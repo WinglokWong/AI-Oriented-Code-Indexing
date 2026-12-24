@@ -3,6 +3,8 @@
     "dir": "要整段读取的目录相对路径（与paths二选一）",
     "object_refs": "Volumes v1规范对象引用，例如database://source/namespace/table",
     "paths": "要读取条目的文件相对路径列表（与dir二选一）",
+    "relation_cursor": "单独使用。将 sets.review_next 或关系页的 next 对象原样作为参数。",
+    "relation_health": "单独传 true，读取 R 关系统计和首批诊断提示。",
     "volume_id": "Volumes v1对象卷：code或database"
   },
   "aoci_maintain": {

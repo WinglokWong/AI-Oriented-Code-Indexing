@@ -351,6 +351,7 @@
   "cognition.system.flag.snapshot_file": "Path to a prior cognition-evolution-snapshot/v1 JSON observation",
   "cognition.system.impact.summary": "Database impact for %s: affected_code_objects=%d complete=%t; derived=true.",
   "cognition.system.lineage.summary": "Cognition lineage: objects=%d current=%d projection=%s; derived=true.",
+  "cognition.system.relations.health": "R annotations resolved %d/%d, advisory details %d. Possible moves need review.",
   "cognition.system.relations.summary": "System relation projection: relations=%d findings=%d identity=%s; derived=true.",
   "cognition.system.snapshot.summary": "Cognition evolution snapshot: objects=%d projection=%s; derived=true and non-authoritative.",
   "cognition.transaction.pending_gate": "Cognition transaction recovery is pending for %s. Only the matching status, resume, rollback controls and the read-only Agent Guide are available.",

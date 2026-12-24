@@ -107,7 +107,13 @@ func TestColdFirstBuildEstimateUsesMaintainLineEvidence(t *testing.T) {
 	}
 	// The last five paths must make the candidate payload itself span two
 	// rounds even when advisory samples no longer consume most of the budget.
-	directory := "src/z" + strings.Repeat("x", 190) + strings.Repeat("/"+strings.Repeat("m", 190), 8)
+	segment := strings.Repeat("m", 190)
+	if runtime.GOOS == "darwin" {
+		// Keep each segment at 190 bytes in Maintain's JSON while staying
+		// below macOS PATH_MAX on disk. Each & expands to six bytes.
+		segment = strings.Repeat("&", 31) + "mmmm"
+	}
+	directory := "src/z" + strings.Repeat("x", 190) + strings.Repeat("/"+segment, 8)
 	for i := range 5 {
 		testkit.WriteFile(t, root, fmt.Sprintf("%s/file%03d.go", directory, i), "package fixture\n")
 	}

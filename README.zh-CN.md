@@ -810,7 +810,11 @@ aoci --repo . cognition system evolution \
 | **Snapshot** | 当前权威资产的确定性观察 | 否 | 输出由调用方保存，不是 Baseline 或 Recovery 资产 |
 | **Evolution** | 调用方提供的旧 Snapshot 与当前投影 | 否 | 比较观察，不推进独立生命周期 |
 
-所有 System Cognition 结果都会标记 `derived=true`；Relations 投影还会明确标记 `authoritative=false`。Cognition Volumes、已保存的 Schema Evidence 绑定、Baseline 指纹和 Receipt 绑定身份仍是底层权威。未解析的 R 关系会形成不完整结果或诊断，而不是由程序猜测补全。
+所有 System Cognition 结果都会标记 `derived=true`。Relations 投影还会标记 `authoritative=false`。Cognition Volumes、已保存的 Schema Evidence 绑定、Baseline 指纹和 Receipt 绑定身份仍是底层权威。
+
+**使用本分支源码构建后**，运行 `aoci --json cognition system relations`，或向 `aoci_get_entries` 传入 `{"relation_health":true}`，即可查看 R 的解析统计和未建立关联的原因。`possible_move` 只提示同名候选文件，修改前请核对源码和历史。
+
+Maintain 优先展示直接引用变更对象的条目。提交前如需查看其余复核对象，将 `sets.review_next` 整体传给 `aoci_get_entries`。读取每页的 `items`，再用 `next` 续读，直到返回结果里不再有 `next`。诊断和分页都不会扩大本批可写范围。
 
 **AOCI-CODE 不是知识图谱系统。** Narrow System Relation Projection 可以被看作便于查询的关系视图，但它不拥有第二套状态管理、独立写入路径或新的事实存储。删除派生输出后，可以从当前权威资产重新计算；任何投影与权威资产冲突时，以后者为准。
 

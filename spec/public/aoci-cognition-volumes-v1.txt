@@ -294,14 +294,26 @@ timeout, and checkpoint-advance failure keep
 `next_action=retry_same_cognition_optimization_batch`. A request with object_refs while a
 pass is open replaces that pass: the checkpoint is draft progress, so no
 Entry changes, the answer reports dropped_open_pass with the Entries the
-dropped pass had left, and the dropped pass's issued batch is retired under
-the index lock, so a submission of it, waiting or later, writes nothing. A
-batch the new pass issues under the same identity (the same objects at the
-same source digests) is the same batch: a review submitted for it counts for
-the new pass, whichever pass first issued it. A replacement is refused while
+dropped pass had left. If the replacement issues a different batch, the old
+one is retired under the index lock. A replacement is refused while
 a cut write is pending or the Code Volume moved after it was planned. An open pass blocks nothing, and `aoci status` reports it as
 open_optimization_pass. Ordinary no-argument Maintain behavior is
 unchanged, and no MCP tool is added.
+
+Each newly opened optimization pass has a fresh optimization_id. New
+optimization receipts bind that ID into the batch_id and hence the candidate
+IDs, leaving plan_id content-based. Resuming an open pass keeps its ID.
+Requesting the same ordered remaining targets again can reuse the open
+batch when the preimage and selected prefix are unchanged. After completion,
+even identical targets and a return to identical bytes (A to B to A) get a
+new issuance. Retrying the last completed submission against its checkpoint
+remains idempotent and changing that submission is refused.
+
+Fresh writes on a pass-bound receipt require its live checkpoint and current
+batch ID, checked again under the lock. An active Recovery still requires
+its own proofs. Older receipts without optimization_id retain the original
+identity calculation, as do ordinary Code and parallel batches. No archived
+transaction is discarded to start a pass.
 
 8. Other reads and writes
 
@@ -311,7 +323,8 @@ aoci_search accepts scope and searches only object Volumes in that scope.
 Volume results include volume_id and canonical object identity.
 aoci_get_entries retains paths/dir for Legacy and Code, and adds volume_id plus
 object_refs for canonical Volume objects. A table name is never represented as
-a repository file path.
+a repository file path. Separate read-only forms serve relation health and
+Review pages as specified in aoci-mcp-runtime-v1.txt.
 
 For authoring, a logical plan is the complete set of currently actionable
 targets under one Managed Scope and Composite preimage. It may exceed one batch
@@ -363,7 +376,25 @@ Completion below. The batch is sized so the model authors it inline as one
 aoci_update_entry call; a Maintain response keeps its candidates, plans, and
 receipts complete while per-item governance enumerations (findings, drift
 lists, the review closure) carry a leading sample plus complete counts under
-`list_truncation` / `review_total` / `write_total`. The four per-asset governance records
+`list_truncation` / `review_total` / `write_total`.
+
+For the issued candidates, sets.review contains unique references from the
+loaded forward and reverse R closure plus the candidates themselves. The
+parallel array sets.review_reasons gives reason, shortest distance in edges,
+and one deterministic predecessor (via) for each neighbour. Direct inbound
+references (direct_inbound or direct_both) come first, followed by
+direct_outbound, then transitive neighbours by increasing distance. Ties use
+canonical reference order. Candidates (candidate, distance 0, no via) come
+last because they already appear in candidates. A new object without a loaded
+Entry contributes only its own reference. This ordering has no effect on
+candidate selection, Write or Guard.
+
+When truncated, sets.review_total counts the entire list, sets.review_remaining
+counts the unseen suffix and sets.review_next holds the next aoci_get_entries
+arguments. This applies even if no sample items fit. Read pages before Apply
+changes the snapshot. An empty sample can omit review_reasons.
+
+The four per-asset governance records
 (`root`, `meta`, `code`, `database`) stay off the wire, since
 `cognition_receipt` and `code_plan` carry those identities. Maintain measures
 the serialized UTF-8 tool text including its trailing newline and reduces
@@ -826,9 +857,9 @@ while persisting a parallel plan), it returns an MCP tool error (`isError=true`)
 prefixed with `[write_conflict]` carrying the lock diagnostic and `Next step:`
 guidance rather than a JSON stopped envelope.
 
-Only model candidates add a Volume to Write. R is model-authored semantics, not
-a machine constraint: AOCI never checks one Entry's relations against another
-Entry. A relation that names an object which does not exist, is not managed, is
+Only model candidates add a Volume to Write. R is model-authored semantics.
+Cross-Entry resolution supplies Review and read-only diagnostics. It never
+determines write admission. A relation that names an object which does not exist, is not managed, is
 scheduled for a later batch, or matches several objects by bare name is accepted
 and persisted exactly as written. It is never repaired, dropped, rewritten, or
 turned into a Finding, and it never blocks, replans, or reorders a batch.

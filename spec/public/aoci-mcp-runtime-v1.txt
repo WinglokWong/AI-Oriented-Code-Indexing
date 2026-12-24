@@ -134,7 +134,32 @@ server process and `instructions_ref` afterwards; `include_instructions: true`
 makes that response carry the contract again. The Cognition Volumes contract
 defines the rule and the reference's fields.
 
-Entry answer lines. `aoci_get_entries` and `aoci_search` answer one object
+Read-only relation pages. Call `aoci_get_entries` with `{"relation_health":true}`
+for R diagnostics. For the suffix of an issued Maintain Review, use the
+entire `sets.review_next` object as the arguments. Continue either list by
+passing the returned `next` object unchanged. It contains only an opaque
+`relation_cursor`. Mixing these modes or adding Entry selectors is refused.
+
+Each result is one JSON object with version, composite_identity, derived=true,
+authoritative=false, zero-based offset, total, items, remaining and, while
+remaining is positive, next. For relation-health/v1, total counts diagnostic
+items and summary repeats the version, total R token count, resolved count
+and counts by status defined in aoci-system-cognition-runtime-v1.txt.
+For review-page/v1, total includes the Maintain sample. Each item contains
+object_ref and its reason, distance and optional via as defined in
+aoci-cognition-volumes-v1.txt. A page carries at most 20 items and fits the
+Maintain byte budget including the final newline. An indivisible oversize
+item travels alone with transport_budget_exceeded=true.
+
+Pages may resume after a process restart. Their continuity check covers the
+formal snapshot and offset plus the recorded Baseline for health or the
+issued Code and/or Database batch IDs for Review. Missing receipts, invalid
+cursors or changed bindings require a fresh query (relation_cursor_invalid_or_stale).
+Pending Recovery and incoherent reads retain their ordinary stops. These
+reads confer no write permission, append no Ledger record, and do not
+advance Overview delivery or the Baseline.
+
+Entry answer lines. Ordinary `aoci_get_entries` and `aoci_search` answer one object
 per line as `[volume_id=<volume> object_ref=<identity>] <Entry>`. A reader
 looks at the character after `object_ref=`: a double quote opens a JSON
 string, which is decoded to its closing quote and followed by `] `; anything

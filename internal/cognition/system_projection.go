@@ -57,6 +57,7 @@ type SystemProjection struct {
 	Findings           []Finding        `json:"findings"`
 	NetworkAccessed    bool             `json:"network_accessed"`
 	BusinessDataRead   bool             `json:"business_data_read"`
+	RelationHealth     *RelationHealth  `json:"relation_health,omitempty"`
 }
 
 // BuildSystemProjection derives a narrow relation and lineage view from the
@@ -99,7 +100,7 @@ func BuildSystemProjection(set *Set, state *baseline.Baseline) (*SystemProjectio
 			}
 		}
 	}
-	appendExplicitRelations(projection, registry)
+	health := projectRelations(registry, state, projection)
 	sort.Slice(projection.Relations, func(i, j int) bool {
 		left, right := projection.Relations[i], projection.Relations[j]
 		if left.From != right.From {
@@ -124,6 +125,9 @@ func BuildSystemProjection(set *Set, state *baseline.Baseline) (*SystemProjectio
 		return nil, err
 	}
 	projection.ProjectionIdentity = digestBytes(data)
+	// Keep the v1 graph, snapshot and evolution identities unchanged.
+	// Advisory diagnostics are deliberately outside that hash.
+	projection.RelationHealth = &health
 	return projection, nil
 }
 
@@ -186,27 +190,6 @@ func buildLineageRecord(set *Set, state *baseline.Baseline, object Object, volum
 		record.Status = "current"
 	}
 	return record
-}
-
-// appendExplicitRelations projects the annotations in R that match managed objects into a viewable graph.
-//
-// This is a projection, not a validation: an annotation that does not match is neither a defect nor a Finding, since R is a semantic clue the model writes
-// for the model and may point at something not yet authored, already removed, or unmanaged. The real system cognition
-// is built by the model's attention after reading the complete index, and this graph is only a convenient slice of it.
-func appendExplicitRelations(projection *SystemProjection, registry impactRegistry) {
-	nameIndex, namespaceIndex := buildImpactNameIndexes(registry)
-	for _, sourceRef := range sortedObjectRefs(registry) {
-		source := registry[sourceRef]
-		for _, token := range splitImpactRelations(source.Entry) {
-			target := resolveImpactRelation(source, token, registry, nameIndex, namespaceIndex)
-			if target == "" {
-				continue
-			}
-			projection.Relations = append(projection.Relations, SystemRelation{
-				From: sourceRef, To: target, Kind: "cognition_relation", Authority: "model_authored_R",
-			})
-		}
-	}
 }
 
 type DatabaseImpactObject struct {
