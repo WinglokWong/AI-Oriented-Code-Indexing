@@ -2,6 +2,9 @@ package machinecontract
 
 // These are read-only projections. None is a finding or a write instruction.
 const (
+	RelationHealthCursorV1 = "h1"
+	ReviewCursorV1         = "r1"
+
 	RelationHealthV1     = "relation-health/v1"
 	RelationObserve      = ScopeRoleObserve
 	RelationUnindexed    = "unindexed"

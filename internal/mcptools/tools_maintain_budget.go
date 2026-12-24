@@ -146,18 +146,29 @@ func maintainInstructionsRefBytes() int {
 	return len(data)
 }
 
-// sampleBytes measures the path-bearing samples the response carries beside
-// candidates, all drawn from the head of the ordered plan: the review and
-// write samples (one quoted object reference each), the governance findings
-// sample (a finding object around the path), and the code_drift missing
-// sample. A deep Java tree puts 90-byte paths in every one of them; measuring
-// them on the candidates is what keeps the whole response under the budget.
+// sampleBytes estimates the four path samples (Review, Write, findings and
+// missing) and the extra Review metadata. First-build candidates are their
+// own Review. Updates may have other neighbours and longer reasons with via
+// paths, so maintainPayload still checks the actual serialized response.
 func sampleBytes(ordered []codebatch.Candidate) int {
-	total := 0
-	for _, candidate := range ordered[:min(len(ordered), maintainCandidateSampleLimit)] {
-		total += 4*(jsonStringBytes(candidate.ObjectRef)+1) + governanceFindingOverheadBytes
+	n := min(len(ordered), maintainCandidateSampleLimit)
+	if n == 0 {
+		return 0
 	}
-	return total
+	total := 0
+	sample := volumeMaintainSets{ReviewReasons: make([]cognition.ReviewReason, n)}
+	for i, candidate := range ordered[:n] {
+		total += 4*(jsonStringBytes(candidate.ObjectRef)+1) + governanceFindingOverheadBytes
+		sample.ReviewReasons[i].Reason = machinecontract.ReviewCandidate
+	}
+	if len(ordered) > n {
+		// The batch ID has a fixed width and is only issued after sizing.
+		sample.ReviewRemaining = len(ordered) - n
+		sample.ReviewNext = relationBinding{kind: machinecontract.ReviewCursorV1, code: strings.Repeat("0", 64)}.at(n)
+	}
+	encoded, _ := json.Marshal(sample)
+	empty, _ := json.Marshal(volumeMaintainSets{})
+	return total + len(encoded) - len(empty)
 }
 
 func jsonStringBytes(value string) int {

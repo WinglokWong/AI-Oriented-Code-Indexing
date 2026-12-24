@@ -1486,18 +1486,25 @@ def group_c():
                     shutil.rmtree(stray)
 
         def run_bounded_cli(args):
+            cap = 3 << 30
             preexec = None
-            try:
+            env = None
+            if sys.platform == "darwin":
+                # Darwin aliases RLIMIT_AS to RLIMIT_RSS and can reject it
+                # before exec. Bound Go's runtime and check peak RSS in bytes.
+                import resource
+                env = dict(os.environ, GOMEMLIMIT=str(cap))
+            elif os.name == "posix":
                 import resource
                 def _cap():
-                    resource.setrlimit(resource.RLIMIT_AS, (3 << 30, 3 << 30))
+                    resource.setrlimit(resource.RLIMIT_AS, (cap, cap))
                 preexec = _cap
-            except Exception:
-                preexec = None
             p = subprocess.run(
                 [BIN, "--repo", fx4] + args,
-                capture_output=True, text=True, timeout=10, preexec_fn=preexec,
+                capture_output=True, text=True, timeout=10, preexec_fn=preexec, env=env,
             )
+            if sys.platform == "darwin" and resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss > cap:
+                raise RuntimeError("child peak RSS exceeded C4 memory budget")
             return p.returncode, p.stdout, p.stderr
 
         hostile_shapes = ["oversize_swap", "oversize_intent", "dir_swap"]
@@ -1835,10 +1842,33 @@ def group_e():
     totals = trunc.get("totals") or {}
     findings = gov.get("findings") or []
     missing = (gov.get("code_drift") or {}).get("missing") or []
+    # A create-only batch has no existing edges. The five Review slots must
+    # survive budgeting, and following the continuation must recover the
+    # complete issued batch exactly once before Apply.
+    sets = m.get("sets") or {}
+    review = list(sets.get("review") or [])
+    reasons = sets.get("review_reasons") or []
+    expected = sorted(c["object_ref"] for c in m.get("candidates") or [])
+    more = sets.get("review_next")
+    review_ok = (len(review) == 5 and reasons == [{"reason": "candidate", "distance": 0}] * 5
+                 and sets.get("review_total") == included and sets.get("review_remaining") == included - 5)
+    while review_ok and more and len(review) < included:
+        raw, failed = text_of(s.call("aoci_get_entries", more))
+        page = jload(raw)
+        items = page.get("items") or []
+        review_ok = (not failed and len(raw.encode("utf-8")) <= BUDGET
+                     and page.get("offset") == len(review) and page.get("total") == included
+                     and 0 < len(items) <= 20 and page.get("remaining") == included - len(review) - len(items)
+                     and all(item.get("reason") == "candidate" and item.get("distance") == 0 for item in items))
+        review.extend(item.get("object_ref") for item in items)
+        more = page.get("next")
+    review_ok = review_ok and not more and review == expected
     ok = size <= BUDGET and len(findings) == 5 and len(missing) == 5 \
-        and totals.get("findings") == total and totals.get("code_drift.missing") == total and trunc.get("limit") == 5
+        and totals.get("findings") == total and totals.get("code_drift.missing") == total and trunc.get("limit") == 5 \
+        and review_ok
     record(g, "E2.first-maintain-fits-transport-budget", "PASS" if ok else "FAIL",
-           f"bytes={size} findings={len(findings)}/{totals.get('findings')} missing={len(missing)}/{totals.get('code_drift.missing')} limit={trunc.get('limit')}")
+           f"bytes={size} findings={len(findings)}/{totals.get('findings')} missing={len(missing)}/{totals.get('code_drift.missing')} "
+           f"limit={trunc.get('limit')} review={len(review)}/{included} review_ok={review_ok}")
     instr = " ".join(m.get("instructions") or [])
     ok = "aoci_update_entry" in instr and "governance.budget" in instr and "aoci_maintain again" in instr and "parallel" in instr
     record(g, "E3.instructions-say-inline-parallel-remaintain", "PASS" if ok else "FAIL", instr[-200:])

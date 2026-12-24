@@ -48,7 +48,7 @@ func (b relationBinding) at(offset int) *relationPageRequest {
 }
 
 func reviewContinuation(result *volumeMaintainResult, offset int) *relationPageRequest {
-	b := relationBinding{kind: "r1", composite: result.Sets.reviewIdentity}
+	b := relationBinding{kind: machinecontract.ReviewCursorV1, composite: result.Sets.reviewIdentity}
 	if result.CodePlan != nil {
 		b.code = result.CodePlan.BatchID
 	}
@@ -65,11 +65,11 @@ func handleRelationPage(root string, loaded *cognitionRepoCtx, input getEntriesI
 	invalid := func() *mcp.CallToolResult {
 		return failResult(&Fail{Code: errBadArgs, Msg: "relation_cursor_invalid_or_stale"})
 	}
-	b := relationBinding{kind: "h1", composite: loaded.set.CompositeIdentity}
+	b := relationBinding{kind: machinecontract.RelationHealthCursorV1, composite: loaded.set.CompositeIdentity}
 	offset := 0
 	if !input.RelationHealth {
 		parts := strings.SplitN(input.RelationCursor, ".", 5)
-		if len(parts) != 5 || (parts[0] != "r1" && parts[0] != "h1") {
+		if len(parts) != 5 || (parts[0] != machinecontract.ReviewCursorV1 && parts[0] != machinecontract.RelationHealthCursorV1) {
 			return invalid()
 		}
 		var err error
@@ -81,7 +81,7 @@ func handleRelationPage(root string, loaded *cognitionRepoCtx, input getEntriesI
 	}
 	var result *mcp.CallToolResult
 	budget := maintainTransportBudget(loaded.cfg)
-	if b.kind == "h1" {
+	if b.kind == machinecontract.RelationHealthCursorV1 {
 		if b.code != "" || b.database != "" {
 			return invalid()
 		}
