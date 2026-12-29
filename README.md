@@ -857,7 +857,11 @@ aoci --repo . cognition system evolution \
 | **Snapshot** | Deterministic observation of current authoritative assets | No | Output is stored by the caller and is not a Baseline or recovery asset |
 | **Evolution** | Caller-supplied old snapshot and current projection | No | Compares observations without advancing an independent lifecycle |
 
-Every System Cognition result reports `derived=true`; the relation projection additionally reports `authoritative=false`. Cognition Volumes, schema evidence bindings, Baseline fingerprints, and receipt-bound identities remain the underlying authorities. Unresolved R relationships produce an incomplete result or diagnostics; the program does not guess and fill them in.
+Every System Cognition result reports `derived=true`. The relation projection also reports `authoritative=false`. Cognition Volumes, schema evidence bindings, Baseline fingerprints, and receipt-bound identities remain the underlying authorities.
+
+**In this source branch**, run `aoci --json cognition system relations` or call `aoci_get_entries` with `{"relation_health":true}` to see which R references resolve and why others lack an edge. Check any `possible_move` suggestion before editing.
+
+Maintain shows direct consumers first. To read the rest of the Review before Apply, pass the entire `sets.review_next` object to `aoci_get_entries`. Read `items` and continue with `next` until it is absent. These diagnostics and pages leave the writable candidate set unchanged.
 
 **AOCI-CODE is not a knowledge-graph system.** The narrow relation projection is a convenient relationship view, but it owns no second state-management system, no independent write path, and no new fact store. Derived output can be deleted and recomputed from current authoritative assets. If a projection conflicts with authoritative assets, the assets win.
 

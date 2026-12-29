@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -354,12 +355,16 @@ func TestDailyMaintainBuildsAndAppliesOneMixedCodeDatabaseBatch(t *testing.T) {
 		len(maintain.Sets.Review) < len(maintain.Sets.Write) {
 		t.Fatalf("daily Review/Write/Guard closure mismatch: sets=%#v candidates=%#v", maintain.Sets, maintain.Candidates)
 	}
-	reviewed := map[string]bool{}
-	for _, objectRef := range maintain.Sets.Review {
-		reviewed[objectRef] = true
+	// The sample now spends its slots on direct consumers first. Check
+	// every write against the complete closure, including both domains.
+	for i, ref := range maintain.Sets.Review {
+		if !strings.HasPrefix(ref, "database://") || maintain.Sets.ReviewReasons[i].Reason != "direct_inbound" {
+			t.Fatalf("expected direct table references before candidates: %+v", maintain.Sets)
+		}
 	}
-	for _, objectRef := range maintain.Sets.Write {
-		if !reviewed[objectRef] {
+	reviewed := collectReviewPages(t, session, maintain.Sets)
+	for _, objectRef := range wantWrite {
+		if !slices.Contains(reviewed, objectRef) {
 			t.Fatalf("write target escaped Review closure: %s sets=%#v", objectRef, maintain.Sets)
 		}
 	}
@@ -477,6 +482,12 @@ func TestMixedBatch100ObjectsWritesEachFormalAssetOnce(t *testing.T) {
 	}
 	if codeCount != 97 || databaseCount != 3 || len(maintain.Candidates) != 100 || maintain.DatabasePlan == nil {
 		t.Fatalf("100-object mixed plan mismatch: code=%d database=%d total=%d result=%#v", codeCount, databaseCount, len(maintain.Candidates), maintain)
+	}
+	refs := collectReviewPages(t, session, maintain.Sets)
+	for _, candidate := range maintain.Candidates {
+		if !slices.Contains(refs, candidate.ObjectRef) {
+			t.Fatalf("mixed Review lost %s", candidate.ObjectRef)
+		}
 	}
 
 	authoredDatabase := databaseAgentEntries(true)

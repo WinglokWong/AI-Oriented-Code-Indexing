@@ -95,10 +95,31 @@ func reserveCandidateSamples(budget codebatch.Budget, ordered []codebatch.Candid
 	return budget
 }
 
-// cutMaintainCodeBatch is the shared prefix cut for Maintain and the first
-// build projection. Live Maintain can lower limit when the complete serialized
-// response carries additional required evidence.
+// The compact representation replaces N identical candidate fields with one
+// field on authoring_batch. Measure the marginal cost using the actual JSON
+// types. Both objects already have required fields, so this includes a comma.
+var authoringFlagBytes = func() int {
+	with, _ := json.Marshal(volumeAuthoringBatch{ModelAuthoringOnly: true})
+	without, _ := json.Marshal(volumeAuthoringBatch{})
+	return len(with) - len(without)
+}()
+
+// Guide, scan, parallel planning and Maintain cut the same ordered prefix.
+// Only a batch larger than the inline sample pays for continuation on a
+// first build. Try sharing its common flag. If the prefix is smaller, use
+// the original per-candidate encoding and its exact cost instead.
 func cutMaintainCodeBatch(ordered []codebatch.Candidate, limit int, budget codebatch.Budget) []codebatch.Candidate {
+	if len(ordered) > maintainCandidateSampleLimit && (limit <= 0 || limit > maintainCandidateSampleLimit) &&
+		budget.Size != nil && budget.Bytes > authoringFlagBytes {
+		shared := budget
+		shared.Bytes -= authoringFlagBytes
+		shared.Size = func(candidate codebatch.Candidate) int {
+			return budget.Size(candidate) - authoringFlagBytes
+		}
+		if n := codebatch.PrefixWithinBudget(ordered, limit, shared); n > maintainCandidateSampleLimit {
+			return ordered[:n]
+		}
+	}
 	return ordered[:codebatch.PrefixWithinBudget(ordered, limit, budget)]
 }
 
@@ -146,18 +167,29 @@ func maintainInstructionsRefBytes() int {
 	return len(data)
 }
 
-// sampleBytes measures the path-bearing samples the response carries beside
-// candidates, all drawn from the head of the ordered plan: the review and
-// write samples (one quoted object reference each), the governance findings
-// sample (a finding object around the path), and the code_drift missing
-// sample. A deep Java tree puts 90-byte paths in every one of them; measuring
-// them on the candidates is what keeps the whole response under the budget.
+// sampleBytes estimates the four path samples (Review, Write, findings and
+// missing) and the extra Review metadata. First-build candidates are their
+// own Review. Updates may have other neighbours and longer reasons with via
+// paths, so maintainPayload still checks the actual serialized response.
 func sampleBytes(ordered []codebatch.Candidate) int {
-	total := 0
-	for _, candidate := range ordered[:min(len(ordered), maintainCandidateSampleLimit)] {
-		total += 4*(jsonStringBytes(candidate.ObjectRef)+1) + governanceFindingOverheadBytes
+	n := min(len(ordered), maintainCandidateSampleLimit)
+	if n == 0 {
+		return 0
 	}
-	return total
+	total := 0
+	sample := volumeMaintainSets{ReviewReasons: make([]cognition.ReviewReason, n)}
+	for i, candidate := range ordered[:n] {
+		total += 4*(jsonStringBytes(candidate.ObjectRef)+1) + governanceFindingOverheadBytes
+		sample.ReviewReasons[i].Reason = machinecontract.ReviewCandidate
+	}
+	if len(ordered) > n {
+		// The batch ID has a fixed width and is only issued after sizing.
+		sample.ReviewRemaining = len(ordered) - n
+		sample.ReviewNext = relationBinding{kind: machinecontract.ReviewCursorV2, code: strings.Repeat("0", 64)}.at(n)
+	}
+	encoded, _ := json.Marshal(sample)
+	empty, _ := json.Marshal(volumeMaintainSets{})
+	return total + len(encoded) - len(empty)
 }
 
 func jsonStringBytes(value string) int {
@@ -169,15 +201,22 @@ func jsonStringBytes(value string) int {
 // code, domain, and the JSON around them.
 const governanceFindingOverheadBytes = 64
 
+// Use the same projection for a size probe, a primary batch and a sibling.
+func codeMaintainCandidate(target codebatch.Target) volumeMaintainCandidate {
+	return volumeMaintainCandidate{Domain: cognition.ScopeCode, Change: target.Change,
+		ObjectRef: target.ObjectRef, Path: target.Path, ExistingEntry: target.ExistingEntry,
+		SourceSHA256: target.SourceSHA256, CandidateID: target.CandidateID,
+		ModelAuthoringOnly: true}
+}
+
 // codeCandidateWireSize measures one candidate as the response carries it: the
 // candidate object with its source digest and candidate identity plus its
 // separator; the review and write references travel as bounded samples
 // counted separately, and the scale evidence is added by its own width.
 func codeCandidateWireSize(candidate codebatch.Candidate) int {
-	data, err := json.Marshal(volumeMaintainCandidate{Domain: cognition.ScopeCode, Change: candidate.Change,
-		ObjectRef: candidate.ObjectRef, Path: candidate.Path, ExistingEntry: candidate.ExistingEntry,
-		SourceSHA256: candidate.SourceSHA256, CandidateID: strings.Repeat("0", 64),
-		ModelAuthoringOnly: true})
+	// The ID is assigned after cutting the prefix and has a fixed width.
+	candidate.CandidateID = strings.Repeat("0", 64)
+	data, err := json.Marshal(codeMaintainCandidate(candidate.Target))
 	if err != nil {
 		return 512
 	}

@@ -96,6 +96,40 @@ func authoredEntryForTable(objectRef string) string {
 	return fmt.Sprintf("%s[DB7S]: F:store durable %s records | R:- | A:id | S:mutations preserve primary key boundary", name, name)
 }
 
+func TestDatabaseMaintainReviewSurvivesRestartWithCompleteEvidence(t *testing.T) {
+	const count = 9
+	var tables []dbevidence.TableEvidence
+	for i := range count {
+		tables = append(tables, largeDatabaseEvidenceTable(fmt.Sprintf("entity_%02d", i), 2))
+	}
+	root := databaseBudgetFixture(t, tables, machinecontract.MaintainTransportBudgetBytesMax, 0)
+	session := connectMCPClient(t, root)
+	raw := callVolumeTool(t, session, "aoci_maintain", map[string]any{})
+	var batch volumeMaintainResult
+	if err := json.Unmarshal([]byte(raw), &batch); err != nil {
+		t.Fatal(err)
+	}
+	if batch.CodePlan != nil || batch.DatabasePlan == nil || len(batch.Candidates) != count ||
+		len(batch.DatabasePlan.Candidates) != count || batch.Batch.ModelAuthoringOnly ||
+		len(batch.Sets.ReviewReasons) != maintainCandidateSampleLimit {
+		t.Fatal("expected a full Database-only plan with bounded Review")
+	}
+	_ = session.Close()
+	refs := collectReviewPages(t, connectMCPClient(t, root), batch.Sets)
+	if len(refs) != count {
+		t.Fatalf("reviewed %d tables, want %d", len(refs), count)
+	}
+	for i, c := range batch.Candidates {
+		planned := batch.DatabasePlan.Candidates[i]
+		if refs[i] != tables[i].ObjectRef || c.ObjectRef != refs[i] || !c.ModelAuthoringOnly ||
+			c.BatchID != batch.DatabasePlan.BatchID || c.CandidateID != planned.CandidateID ||
+			c.EvidenceSHA256 == "" || c.EvidenceSHA256 != planned.TableEvidenceSHA256 ||
+			len(planned.EvidenceBundle.TableEvidence.Columns) != len(tables[i].Columns) {
+			t.Fatalf("incomplete evidence or wrong identity for table %d", i)
+		}
+	}
+}
+
 func TestDatabaseMaintainVolumeCapsResponseToTransportBudgetAndCompletesAllTables(t *testing.T) {
 	const tableCount = 12
 	tables := make([]dbevidence.TableEvidence, 0, tableCount)
@@ -129,6 +163,14 @@ func TestDatabaseMaintainVolumeCapsResponseToTransportBudgetAndCompletesAllTable
 		}
 		if maintain.DatabasePlan == nil || len(maintain.Candidates) == 0 {
 			t.Fatalf("round %d: expected Database candidates, got %#v", rounds, maintain)
+		}
+		if n := len(maintain.Candidates); n > 1 {
+			want := min(n, maintainCandidateSampleLimit)
+			sets := maintain.Sets
+			if len(sets.Review) != want || len(sets.ReviewReasons) != want || len(sets.Write) != want ||
+				maintain.Governance == nil || len(maintain.Governance.Findings) == 0 {
+				t.Fatalf("round %d: lost the review or governance sample for %d tables", rounds, n)
+			}
 		}
 		if maintain.Batch.TransportBudgetBytes != budget {
 			t.Fatalf("round %d: transport_budget_bytes=%d, want %d", rounds, maintain.Batch.TransportBudgetBytes, budget)

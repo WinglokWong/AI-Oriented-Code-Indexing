@@ -251,8 +251,7 @@ func optimizationMaintainResult(root, serviceVersion string, input maintainIn, l
 		fillVolumeCandidateScale(root, thresholds, &item)
 		result.Candidates = append(result.Candidates, item)
 	}
-	result.Sets.Write = candidateRefs(result.Candidates)
-	result.Sets.Review = reviewClosure(loaded.set, result.Candidates)
+	result.Sets.setCandidates(loaded.set, result.Candidates)
 	result.Batch = volumeAuthoringBatch{
 		LogicalPlan: orderedPlan.PlanID, BatchIdentity: orderedPlan.BatchID,
 		TotalTargets: checkpoint.ReviewedCount + len(checkpoint.RemainingObjectRefs),
@@ -417,7 +416,8 @@ func prepareOptimizationCodePlan(loaded *cognitionRepoCtx, facts *volumegovernan
 			ExistingEntry: candidate.ExistingEntry}})
 	}
 	budget := optimizationCandidateBudget(loaded.cfg, loaded.set, values)
-	issued := cutMaintainCodeBatch(values, limit, budget)
+	// Optimization keeps its per-candidate flags and cost evidence.
+	issued := values[:codebatch.PrefixWithinBudget(values, limit, budget)]
 	ordered, _ := codebatch.Select(issued, 0)
 	return codebatch.PrepareBatch(parallelIdentitiesOf(facts, loaded.set), "", ordered, ordered, codeBatchLimit(loaded.cfg), budget.Total)
 }

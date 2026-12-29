@@ -3,6 +3,8 @@
     "dir": "Repository-relative directory whose Entry section to read (not with paths)",
     "object_refs": "Canonical Volumes v1 object references, such as database://source/namespace/table",
     "paths": "Repository-relative paths of the Entries to read (not with dir)",
+    "relation_cursor": "Use alone. Copy sets.review_next or the last relation page's next object as the arguments.",
+    "relation_health": "Use true alone for counts and the first page of advisory R diagnostics.",
     "volume_id": "Volumes v1 object Volume: code or database"
   },
   "aoci_maintain": {

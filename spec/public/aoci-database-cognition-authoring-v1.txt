@@ -261,9 +261,10 @@ exists.
 
 Before any formal write, the entire projected CognitionSet must satisfy the
 Volume marker and namespace boundaries, Meta dictionary, Object FRAS v2
-format/length/item rules, and identity rules. R is checked for its own form
-only; AOCI never resolves it against other Entries (aoci-cognition-volumes-v1.txt),
-so a dangling or ambiguous relation never blocks the batch. One failure leaves the whole Database Volume unchanged.
+format/length/item rules, and identity rules. R validation checks its own
+form and limits. Resolution for Review and read-only diagnostics follows
+aoci-cognition-volumes-v1.txt. A dangling or ambiguous relation never blocks
+the batch. One failure leaves the whole Database Volume unchanged.
 The program never edits the candidate to pass validation.
 
 One Database Volume postimage contains the complete multi-table page and is

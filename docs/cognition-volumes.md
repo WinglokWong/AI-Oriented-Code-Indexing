@@ -248,11 +248,41 @@ and Meta always guard a Volume update. A relation-crossing single-Volume update
 also guards the related object Volume. Relations that name a missing, unmanaged,
 later-batch, or ambiguous target simply contribute no edge: they are accepted
 and persisted exactly as written, produce no Finding, and never trigger a replan.
-The machine never compares one Entry's relations against another Entry — that
-graph is what the model builds by reading the Whole-Index. All Code and Database
+All Code and Database
 candidates are applied in memory before Code, Database, and the combined
 Baseline/Binding are each written at most once. The model-authored R is never
 dropped or rewritten to fit transport.
+
+### Reviewing a change across objects
+
+Suppose `order_service.go` and `payment_service.go` each name
+`code:user_service.go` in R. When only `user_service.go` changes its ID
+contract, both consumers appear ahead of its own dependencies in
+`aoci_maintain`'s `sets.review`. Each has a matching `sets.review_reasons`
+item with `reason=direct_inbound`, `distance=1` and `via=code:user_service.go`.
+Check both consumers against the new contract. Only the issued candidate
+belongs in this submission. A Review reference by itself says nothing about
+whether the consumer needs an edit.
+
+Direct inbound and bidirectional neighbours come first, followed by outbound
+neighbours, transitive neighbours by shortest distance and finally the
+candidates. Ties use canonical object order. When there are more objects than
+fit, `sets.review_total` and `sets.review_remaining` give the full and unseen
+counts. Before applying the batch, pass `sets.review_next` as the complete
+arguments to `aoci_get_entries`. Read `items` and repeat with `next` until it
+is absent. If the formal snapshot changes, get a fresh batch and start again.
+
+To investigate a missing connection, run `aoci --json cognition system relations`
+and inspect `relation_health`, or call `aoci_get_entries` with
+`{"relation_health":true}` and follow `next`. The MCP page's `total` counts
+diagnostics. Its `summary.total` counts all R tokens. An `observe` target
+has a recorded Observe role. An `unindexed` path is recorded without an
+Entry. A `possible_move` suggests a unique indexed basename to investigate.
+Check the proposed file and history before changing R. Ambiguous bare names,
+external URIs and other unresolved tokens are listed separately. These reads
+derive no new edges and never open paths or URLs named by R.
+
+### Reviewing aligned Entries
 
 Machine maintenance watches source bytes, so an Entry whose file did not change
 can still go semantically stale when the system around it moves — a removed
@@ -351,11 +381,23 @@ at 20,000 lines of reading. A file known to exceed that limit travels alone.
 `authoring_batch.source_lines` says how much the batch asks the model to read.
 The team cap and the budget move it (`aoci config
 set code_cognition_batch_entries N`, `aoci config set
-maintain_transport_budget_bytes B`). The batch comes with Review/Write/Guard
+maintain_transport_budget_bytes B`).
+
+For ordinary Code-only batches with more than five candidates, read
+`authoring_batch.model_authoring_only` once for the whole batch. For smaller
+batches, mixed or Database batches and optimization, read the flag on each
+candidate. Clients that also support earlier versions can use
+`candidate.model_authoring_only ?? authoring_batch.model_authoring_only`.
+Every candidate still requires model authoring. The submitted path, evidence
+and batch bindings are unchanged.
+
+The batch comes with Review/Write/Guard
 closure and the affected-domain authoring contract. With candidates present,
-the review and write lists hold up to five items. Maintain reduces those
-samples and the governance samples when the serialized response needs more
-room, then cuts the batch further if needed. Their complete counts travel with
+the review and write lists hold up to five items. Maintain tries each smaller
+sample size in order when the encoded response needs more room. For an
+ordinary batch of several tables and no Code, it keeps the first five
+review and write items (or all if fewer) and at least one item from each
+nonempty governance list. It sends fewer tables if needed. Complete counts travel with
 any shortened list. If one object with its required fields still exceeds the
 budget with empty samples, Maintain delivers it alone with
 `authoring_batch.transport_budget_exceeded: true`. An already delivered sibling

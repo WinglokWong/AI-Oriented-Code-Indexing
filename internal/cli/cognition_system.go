@@ -57,6 +57,15 @@ func newCognitionSystemRelationsCmd() *cobra.Command {
 			return writeDatabaseJSON(cmd, projection)
 		}
 		fmt.Fprintln(cmd.OutOrStdout(), cliMessage("cognition.system.relations.summary", len(projection.Relations), len(projection.Findings), projection.ProjectionIdentity))
+		health := projection.RelationHealth
+		fmt.Fprintln(cmd.OutOrStdout(), cliMessage("cognition.system.relations.health", health.Resolved, health.Total, len(health.Diagnostics)))
+		for _, item := range health.Diagnostics {
+			fmt.Fprintf(cmd.OutOrStdout(), "  %s  %q → %q", item.Status, item.From, item.Token)
+			if item.Candidate != "" {
+				fmt.Fprintf(cmd.OutOrStdout(), "  candidate=%q", item.Candidate)
+			}
+			fmt.Fprintln(cmd.OutOrStdout())
+		}
 		return nil
 	}}
 }

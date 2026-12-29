@@ -1,6 +1,6 @@
 [
   {
-    "description": "读取指定Entry：仓库路径或目录；Volumes v1还接受volume_id与规范object_refs（含database://表身份），并为每条结果返回Volume身份。仅用于局部不确定、Overview正文不完整或用户明确点名的条目；不要用少量Entry代替完整Overview。不会修改正式索引或Baseline，但可能追加本地审计记录。",
+    "description": "按仓库路径或目录读取指定Entry。Volumes v1还接受volume_id与规范object_refs（含database://表身份），并为每条结果返回Volume身份。适用于局部不确定、Overview正文不完整或用户明确点名的条目。单独传 relation_health=true 读取 R 诊断，或将 sets.review_next 原样作为参数展开 Review。两类列表均用 next 续读。读取不替代完整Overview，不会修改正式索引或Baseline。读取Entry可能追加本地审计记录。",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -35,6 +35,14 @@
             }
           ],
           "description": "要读取条目的文件相对路径列表（与dir二选一）"
+        },
+        "relation_cursor": {
+          "description": "单独使用。将 sets.review_next 或关系页的 next 对象原样作为参数。",
+          "type": "string"
+        },
+        "relation_health": {
+          "description": "单独传 true，读取 R 关系统计和首批诊断提示。",
+          "type": "boolean"
         },
         "volume_id": {
           "description": "Volumes v1对象卷：code或database",

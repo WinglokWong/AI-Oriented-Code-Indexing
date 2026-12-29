@@ -48,14 +48,18 @@ type volumeMaintainCandidate struct {
 	BatchID            string                     `json:"batch_id,omitempty"`
 	FileLines          *int                       `json:"file_lines,omitempty"`
 	ExpectedE          []string                   `json:"expected_e,omitempty"`
-	ModelAuthoringOnly bool                       `json:"model_authoring_only"`
+	ModelAuthoringOnly bool                       `json:"model_authoring_only,omitempty"`
 	Importance         int                        `json:"importance,omitempty"`
 	Cost               *cognitionOptimizationCost `json:"cost,omitempty"`
 	SelectionReason    string                     `json:"selection_reason,omitempty"`
 }
 
 type volumeMaintainSets struct {
-	Review []string `json:"review"`
+	Review          []string                 `json:"review"`
+	ReviewReasons   []cognition.ReviewReason `json:"review_reasons,omitempty"`
+	ReviewRemaining int                      `json:"review_remaining,omitempty"`
+	ReviewNext      *relationPageRequest     `json:"review_next,omitempty"`
+	reviewIdentity  string
 	// ReviewTotal is the complete review-closure size when Review was cut to
 	// the transport sample; zero means Review is complete. On an update batch
 	// the relation closure routinely spans the Whole-Index, and that fact is
@@ -71,6 +75,9 @@ type volumeMaintainSets struct {
 }
 
 type volumeAuthoringBatch struct {
+	// When present this applies to every candidate. The transport can move
+	// the repeated flag here before cutting a review or governance sample.
+	ModelAuthoringOnly      bool   `json:"model_authoring_only,omitempty"`
 	LogicalPlan             string `json:"logical_plan"`
 	BatchIdentity           string `json:"batch_identity"`
 	TotalTargets            int    `json:"total_targets"`
@@ -536,8 +543,7 @@ func finishVolumeMaintainResult(root string, loaded *cognitionRepoCtx, result *v
 		result.OrphanRemovalTotal = len(result.OrphanRemovals)
 	}
 	result.Batch.LogicalPlan, result.Batch.BatchIdentity = volumeBatchIdentities(*result)
-	result.Sets.Write = candidateRefs(result.Candidates)
-	result.Sets.Review = reviewClosure(loaded.set, result.Candidates)
+	result.Sets.setCandidates(loaded.set, result.Candidates)
 	if facts.Code.Enabled {
 		result.Sets.Guard = append(result.Sets.Guard, cognition.ScopeCode)
 	}
@@ -785,10 +791,7 @@ func buildVolumeCodeCandidates(root string, loaded *cognitionRepoCtx, result *vo
 	result.Batch.TransportBudgetBytes = plan.TransportBudgetBytes
 	thresholds := optimizationEScaleThresholds(loaded.set)
 	for _, candidate := range plan.Candidates {
-		item := volumeMaintainCandidate{Domain: cognition.ScopeCode,
-			Change: candidate.Change, ObjectRef: candidate.ObjectRef, Path: candidate.Path,
-			ExistingEntry: candidate.ExistingEntry, SourceSHA256: candidate.SourceSHA256,
-			CandidateID: candidate.CandidateID, ModelAuthoringOnly: true}
+		item := codeMaintainCandidate(candidate.Target)
 		fillVolumeCandidateScale(root, thresholds, &item)
 		result.Candidates = append(result.Candidates, item)
 	}
@@ -964,20 +967,24 @@ func candidateRefs(candidates []volumeMaintainCandidate) []string {
 	return sortedUniqueStrings(values)
 }
 
-func reviewClosure(set *cognition.Set, candidates []volumeMaintainCandidate) []string {
-	review := candidateRefs(candidates)
-	existingRefs := make([]string, 0, len(candidates))
+func (sets *volumeMaintainSets) setCandidates(set *cognition.Set, candidates []volumeMaintainCandidate) {
+	sets.Write = candidateRefs(candidates)
+	// During a first build, an all-create batch has no loaded neighbours.
+	// Avoid copying the growing object registry on each sizing attempt.
+	var graph *cognition.Set
 	for _, candidate := range candidates {
-		if candidate.ExistingEntry == "" {
-			continue
+		if candidate.ExistingEntry != "" {
+			graph = set
+			break
 		}
-		existingRefs = append(existingRefs, candidate.ObjectRef)
 	}
-	if len(existingRefs) == 0 {
-		return review
+	items := cognition.RankReview(graph, sets.Write)
+	sets.reviewIdentity = set.CompositeIdentity
+	sets.Review = make([]string, len(items))
+	sets.ReviewReasons = make([]cognition.ReviewReason, len(items))
+	for i, item := range items {
+		sets.Review[i], sets.ReviewReasons[i] = item.ObjectRef, item.ReviewReason
 	}
-	review = append(review, cognition.ResolveReviewClosure(set, existingRefs)...)
-	return sortedUniqueStrings(review)
 }
 
 func sortedUniqueStrings(values []string) []string {
